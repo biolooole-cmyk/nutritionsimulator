@@ -1,0 +1,966 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <title>NutriSim — Конструктор раціону</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Custom styles -->
+  <link rel="stylesheet" href="style.css" />
+  
+  <!-- Configuration: DEV_MODE flag (ПЕРШИМ, перед іншими скриптами) -->
+  <script src="config.js"></script>
+  
+  <!-- Theme initialization - БЕЗПЕЧНА версія -->
+  <script>
+    (function() {
+      // Безпечна перевірка: localStorage може бути недоступний (приватний режим)
+      // document.documentElement може бути не готовий в момент виконання скрипту
+      try {
+        // Перевіряємо, чи localStorage доступний
+        if (typeof Storage !== 'undefined' && window.localStorage) {
+          const savedTheme = localStorage.getItem('theme') || 'light';
+          // Перевіряємо, чи document.documentElement готовий
+          if (document && document.documentElement) {
+            document.documentElement.setAttribute('data-theme', savedTheme);
+            // Використовуємо devLog для діагностики
+            if (typeof devLog === 'function') {
+              devLog('[HTML] Theme set to:', savedTheme);
+            }
+          }
+        }
+      } catch (e) {
+        // Якщо помилка (приватний режим, тощо) - встановлюємо тему за замовчуванням
+        if (document && document.documentElement) {
+          document.documentElement.setAttribute('data-theme', 'light');
+        }
+        if (typeof devWarn === 'function') {
+          devWarn('[HTML] Theme initialization error (private mode?):', e);
+        }
+      }
+    })();
+  </script>
+  <!-- ДІАГНОСТИКА: маркер завантаження head (тільки в DEV_MODE) -->
+  <script>
+    if (typeof devLog === 'function') {
+      devLog('[HTML] HEAD section loaded successfully');
+    }
+  </script>
+</head>
+
+<body class="bg-gray-50 text-gray-900">
+
+<!-- ===================== APP WRAPPER ===================== -->
+<div class="max-w-md mx-auto pb-24">
+
+  <!-- ===================== HEADER ===================== -->
+  <header class="p-4 text-center">
+    <h1 class="text-2xl font-bold">🍽️ NutriSim</h1>
+    <p class="text-sm text-gray-600 mb-2">
+      Конструктор раціону та симуляція ШКТ
+    </p>
+    <p class="text-xs text-gray-500 italic">
+      NutriSim — демонстраційна версія.<br>
+      Інтерактивна симуляція харчування для показу логіки та UX.
+    </p>
+    <div id="userIndicator" class="hidden mt-2 text-xs text-gray-500">
+      Вхід не виконано
+    </div>
+    <div id="syncIndicator" class="hidden mt-1 text-xs"></div>
+  </header>
+
+  <!-- ===================== HOME ===================== -->
+  <section data-section="home" class="app-section active px-4">
+
+    <!-- СТАТУС ДНЯ (Візуальний прогрес) -->
+    <div class="status-day-card rounded-2xl p-5 mb-5 shadow-warm border border-orange-200/30">
+      <!-- Візуальний індикатор статусу -->
+      <div class="flex items-center gap-3 mb-4">
+        <div id="dayStatusVisual" class="day-status-visual">
+          <div class="status-icon">⭐</div>
+          <div class="status-ring"></div>
+        </div>
+        <div class="flex-1">
+          <div class="text-sm font-semibold text-gray-700 mb-1">Статус дня</div>
+          <div id="dayStatusText" class="text-lg font-bold day-status-text">Оцінюється...</div>
+        </div>
+      </div>
+      
+      <!-- Візуальна шкала прогресу -->
+      <div class="mb-4">
+        <div class="flex justify-between items-center mb-2">
+          <span class="text-xs text-gray-600">Загальний прогрес</span>
+          <span id="overallProgressPercent" class="text-xs font-bold text-gray-700">0%</span>
+        </div>
+        <div class="w-full bg-gray-100 rounded-full h-4 overflow-hidden relative">
+          <div id="overallProgressBar" class="overall-progress-bar h-4 rounded-full transition-all duration-500" style="width:0%"></div>
+          <div class="progress-milestones absolute inset-0 flex justify-between items-center px-1">
+            <div class="milestone milestone-25"></div>
+            <div class="milestone milestone-50"></div>
+            <div class="milestone milestone-75"></div>
+            <div class="milestone milestone-100"></div>
+          </div>
+        </div>
+      </div>
+      
+      <!-- Детальний опис (прихований за замовчуванням) -->
+      <div id="dayStatus" class="text-sm text-gray-600 leading-relaxed hidden"></div>
+      <div id="dayComparison" class="text-xs text-gray-500 mt-2 pt-2 border-t border-gray-200/50 hidden"></div>
+    </div>
+
+    <!-- CTA ДЛЯ ПЕРШОГО ДНЯ (показується якщо немає прийомів їжі) -->
+    <div id="firstDayCTA" class="hidden first-day-cta-card rounded-2xl p-6 mb-6 bg-gradient-to-br from-orange-50 via-yellow-50/50 to-red-50/30 border-2 border-orange-300/50 shadow-warm">
+      <div class="text-center">
+        <div class="text-4xl mb-3">🍽️</div>
+        <h3 class="text-xl font-bold text-gray-800 mb-2">Почнемо з першого прийому їжі!</h3>
+        <p class="text-sm text-gray-600 mb-6">
+          Додай свій перший продукт, щоб почати відстежувати раціон та бачити вплив на організм.
+        </p>
+        <button id="firstDayActionBtn" class="w-full bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white py-4 px-6 rounded-xl text-base font-bold transition-all shadow-lg transform hover:scale-[1.02] active:scale-[0.98]">
+          ➕ Додати перший продукт
+        </button>
+      </div>
+    </div>
+
+    <!-- НАСТУПНИЙ КРОК (показується після першого додавання) -->
+    <div id="nextStepCTA" class="hidden next-step-cta-card rounded-2xl p-5 mb-6 bg-gradient-to-br from-green-50 via-emerald-50/50 to-teal-50/30 border-2 border-green-300/50 shadow-soft">
+      <div class="flex items-center gap-4">
+        <div class="text-3xl">✨</div>
+        <div class="flex-1">
+          <h4 class="text-lg font-bold text-gray-800 mb-1" id="nextStepTitle">Відмінно!</h4>
+          <p class="text-sm text-gray-600 mb-3" id="nextStepText">Твій перший продукт додано. Можеш продовжити або подивитися аналіз.</p>
+          <div class="flex gap-2">
+            <button id="nextStepAddMoreBtn" class="flex-1 bg-orange-500 hover:bg-orange-600 text-white py-2.5 px-4 rounded-lg text-sm font-semibold transition-all">
+              ➕ Додати ще
+            </button>
+            <button id="nextStepAnalyzeBtn" class="flex-1 bg-green-500 hover:bg-green-600 text-white py-2.5 px-4 rounded-lg text-sm font-semibold transition-all">
+              📊 Подивитися аналіз
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- СТАН ОРГАНІЗМУ (Компактний) -->
+    <div class="home-card-standard rounded-2xl p-6 mb-6 shadow-soft border border-orange-100/50">
+      <h2 class="text-lg font-semibold mb-5 text-gray-800">Стан організму</h2>
+      
+      <!-- Основні показники (Grid) - ТЕПЛІ КОЛЬОРИ -->
+      <div class="grid grid-cols-2 gap-3 mb-4">
+        <div class="bg-blue-50/50 rounded-xl energy-indicator border border-blue-100/50 transition-all hover:shadow-sm">
+          <div class="text-xs text-gray-600 font-medium">Енергія</div>
+          <div class="text-2xl font-bold text-blue-600" id="energy">100<span class="text-sm font-normal">%</span></div>
+        </div>
+        <div class="bg-purple-50/50 rounded-xl glucose-indicator border border-purple-100/50 transition-all hover:shadow-sm">
+          <div class="text-xs text-gray-600 font-medium">Глюкоза</div>
+          <div class="text-2xl font-bold text-purple-600" id="glucose">90</div>
+        </div>
+        <div class="bg-green-50/50 rounded-xl enzymes-indicator border border-green-100/50 transition-all hover:shadow-sm">
+          <div class="text-xs text-gray-600 font-medium">Ферменти</div>
+          <div class="text-2xl font-bold text-green-600" id="enzymes">80<span class="text-sm font-normal">%</span></div>
+        </div>
+        <div class="bg-cyan-50/50 rounded-xl water-indicator border border-cyan-100/50 transition-all hover:shadow-sm">
+          <div class="text-xs text-gray-600 font-medium">Вода</div>
+          <div class="text-2xl font-bold text-cyan-600" id="water">0<span class="text-sm font-normal"> / 2000 мл</span></div>
+        </div>
+      </div>
+
+      <!-- Кнопка води -->
+      <button id="drinkWaterBtn" class="w-full bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 text-white py-3 px-4 rounded-xl text-sm font-semibold transition-all shadow-soft-lg transform hover:scale-[1.02] active:scale-[0.98]">
+        💧 Випити воду (+250 мл)
+      </button>
+
+      <!-- Додаткові індикатори (Компактно) -->
+      <div class="mt-4 pt-4 border-t border-gray-100 space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="text-sm font-medium text-gray-700">Навантаження на ШКТ</span>
+          <span id="giLoadLevel" class="text-xs font-semibold px-2.5 py-1 rounded-full">Низьке</span>
+        </div>
+        <p id="giLoadDescription" class="text-xs text-gray-500 leading-relaxed">ШКТ працює в нормальному режимі</p>
+        
+        <div class="flex items-center justify-between pt-2 border-t border-gray-100">
+          <span class="text-sm font-medium text-gray-700">Сигнал організму</span>
+          <span id="bodySignal" class="text-xs font-semibold px-3 py-1.5 rounded-full bg-gray-100 text-gray-700">—</span>
+          </div>
+          </div>
+        </div>
+
+    <!-- ТАРІЛКА (Головний WOW-елемент) -->
+    <div class="home-card-standard rounded-2xl p-8 mb-6 shadow-soft border border-orange-100/50 plate-container">
+      <h2 class="text-xl font-bold mb-6 text-center text-gray-800">Твій раціон сьогодні</h2>
+      <div class="flex flex-col items-center gap-6">
+        <!-- Велика тарілка з анімацією та прогресом -->
+        <div class="plate-wrapper">
+          <!-- Кільце прогресу дня (зовнішнє) -->
+          <div id="plateProgressRing" class="plate-progress-ring">
+            <svg class="plate-progress-svg" viewBox="0 0 100 100">
+              <defs>
+                <linearGradient id="plateProgressGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" style="stop-color:#FF6B35;stop-opacity:1" />
+                  <stop offset="50%" style="stop-color:#FFB347;stop-opacity:1" />
+                  <stop offset="100%" style="stop-color:#FF7F50;stop-opacity:1" />
+                </linearGradient>
+              </defs>
+              <circle class="plate-progress-bg" cx="50" cy="50" r="45"></circle>
+              <circle id="plateProgressBar" class="plate-progress-bar" cx="50" cy="50" r="45"></circle>
+            </svg>
+          </div>
+          <!-- Тарілка з балансом БЖУ -->
+          <div id="plateChart" class="plate-chart"></div>
+          <!-- Центральний індикатор балансу -->
+          <div id="plateBalanceIndicator" class="plate-balance-indicator">
+            <div class="balance-icon-inner">⚖️</div>
+            <div class="balance-status-text"></div>
+          </div>
+          <!-- Індикатор стану дня (ранок/день/вечір) -->
+          <div id="plateDayStory" class="plate-day-story">
+            <div class="day-story-icon"></div>
+            <div class="day-story-text"></div>
+          </div>
+        </div>
+        <!-- Емоційне повідомлення про стан дня -->
+        <div id="plateStoryMessage" class="plate-story-message">
+          <div class="story-message-content"></div>
+        </div>
+        <!-- Вбудоване повідомлення про баланс БЖУ -->
+        <div id="balanceFeedback" class="hidden balance-feedback-message">
+          <div class="flex items-center gap-2">
+            <span class="balance-icon">⚖️</span>
+            <span class="balance-text text-sm font-medium"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- ===================== FOOD ===================== -->
+  <section data-section="food" class="app-section px-4">
+
+    <!-- СТАТУС ДНЯ (Компактний) -->
+    <div class="food-tab-status-card rounded-2xl p-4 mb-5 bg-gradient-to-br from-orange-50 via-yellow-50/50 to-red-50/30 border border-orange-200/30 shadow-warm">
+      <div class="flex items-center justify-between">
+        <div>
+          <div class="text-sm font-semibold text-gray-700 mb-1">Твій день</div>
+          <div class="text-xs text-gray-600" id="foodTabStatusText">Готуємо твій день...</div>
+        </div>
+        <div class="text-right">
+          <div class="text-lg font-bold text-orange-600" id="foodTabCalories">0</div>
+          <div class="text-xs text-gray-500">ккал</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ГОЛОВНИЙ CTA: ДОДАТИ ПРОДУКТ -->
+    <div class="add-food-form-card rounded-2xl p-6 mb-6 bg-white shadow-soft border border-orange-100/50">
+      <h2 class="text-xl font-bold mb-3 text-gray-800">Що ти сьогодні з'їла?</h2>
+      <p class="text-sm text-gray-500 mb-5 italic">
+        Оберіть параметри та перегляньте, як змінюється результат симуляції.
+      </p>
+      
+      <!-- Вбудоване позитивне повідомлення -->
+      <div id="positiveFeedback" class="hidden mb-4 positive-feedback-message">
+        <div class="flex items-center gap-2">
+          <span class="feedback-icon">✨</span>
+          <span class="feedback-text text-sm font-medium"></span>
+        </div>
+      </div>
+
+      <div class="space-y-4">
+        <!-- Вибір продукту -->
+        <div>
+          <label class="block text-sm font-semibold text-gray-700 mb-2">Що з'їла?</label>
+          <select id="foodSelect" class="food-select-large w-full p-4 border-2 border-gray-200 rounded-2xl text-base focus:ring-2 focus:ring-orange-400 focus:border-orange-400 transition-all bg-white"></select>
+          <div id="selectedFoodPreview" class="selected-food-preview hidden mt-2">
+            ✨ Обрано: <strong id="selectedFoodName"></strong>
+          </div>
+        </div>
+
+        <!-- Швидкі кнопки для типу прийому -->
+        <div>
+          <label class="block text-sm font-semibold text-gray-700 mb-3">Коли це було?</label>
+          <div class="meal-type-quick-buttons flex gap-2 flex-wrap">
+            <button class="meal-type-btn active" data-type="lunch" type="button">
+              <span class="meal-type-icon">🍽️</span>
+              <span class="meal-type-label">Обід</span>
+            </button>
+            <button class="meal-type-btn" data-type="breakfast" type="button">
+              <span class="meal-type-icon">🌅</span>
+              <span class="meal-type-label">Сніданок</span>
+            </button>
+            <button class="meal-type-btn" data-type="dinner" type="button">
+              <span class="meal-type-icon">🌙</span>
+              <span class="meal-type-label">Вечеря</span>
+            </button>
+            <button class="meal-type-btn" data-type="snack" type="button">
+              <span class="meal-type-icon">☕</span>
+              <span class="meal-type-label">Перекус</span>
+            </button>
+          </div>
+          <input type="hidden" id="mealTypeSelect" value="lunch">
+        </div>
+
+        <!-- Швидкі кнопки для порції -->
+        <div>
+          <label class="block text-sm font-semibold text-gray-700 mb-3">Скільки з'їла?</label>
+          <div class="portion-quick-buttons flex gap-2 flex-wrap">
+            <button class="portion-btn" data-portion="50" type="button">50г</button>
+            <button class="portion-btn active" data-portion="100" type="button">100г</button>
+            <button class="portion-btn" data-portion="150" type="button">150г</button>
+            <button class="portion-btn" data-portion="200" type="button">200г</button>
+            <input type="number" id="portion" value="100" min="1" placeholder="Інше..." class="portion-custom-input">
+          </div>
+        </div>
+
+        <!-- Головний CTA -->
+        <button id="eatBtn" class="add-food-btn-primary w-full py-4 px-6 rounded-2xl text-base font-bold text-white transition-all shadow-soft-lg transform hover:scale-[1.02] active:scale-[0.98]" disabled>
+          ✅ Додати до раціону
+        </button>
+      </div>
+    </div>
+
+    <!-- ПРИЙОМИ ЇЖІ (Великі картки) -->
+    <div id="mealsByTypeContainer" class="meals-by-type-container space-y-5">
+      <!-- Буде заповнено через JavaScript -->
+    </div>
+
+    <!-- Візуальні нагороди (вбудовані, не pop-up) -->
+    <div id="rewardContainer" class="reward-container fixed bottom-6 left-1/2 transform -translate-x-1/2 z-50 pointer-events-none">
+      <!-- Нагорода за додавання продукту -->
+      <div id="rewardAddProduct" class="reward-message reward-add hidden">
+        <div class="reward-icon">✨</div>
+        <div class="reward-text"></div>
+      </div>
+      
+      <!-- Нагорода за завершення прийому -->
+      <div id="rewardMealComplete" class="reward-message reward-meal hidden">
+        <div class="reward-icon">🎉</div>
+        <div class="reward-text"></div>
+      </div>
+      
+      <!-- Нагорода за покращення балансу -->
+      <div id="rewardBalance" class="reward-message reward-balance hidden">
+        <div class="reward-icon">⚖️</div>
+        <div class="reward-text"></div>
+      </div>
+    </div>
+
+    <!-- Повідомлення UNDO -->
+    <div id="undoNotification" class="hidden mb-4 p-4 bg-blue-50 border border-blue-200 rounded-2xl flex items-center justify-between shadow-soft">
+      <span class="text-sm text-blue-700 font-medium">Прибрано. Повернути?</span>
+      <button id="undoBtn" class="px-4 py-2 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700 transition-all shadow-sm">
+        Повернути
+      </button>
+    </div>
+
+    <!-- Empty state (повний) -->
+    <div id="noTodayMeals" class="food-tab-empty-full hidden rounded-2xl p-12 text-center bg-gradient-to-br from-orange-50/50 via-yellow-50/30 to-red-50/20 border-2 border-dashed border-orange-200/50">
+      <div class="empty-icon text-6xl mb-4">🍽️</div>
+      <h3 class="empty-title text-xl font-bold text-gray-800 mb-2">Смачний старт дня!</h3>
+      <p class="empty-description text-sm text-gray-600 mb-4">
+        Додай перший продукт, щоб почати відстежувати харчування
+      </p>
+      <div class="empty-hint text-xs text-gray-500">
+        💡 Просто вибери продукт та натисни "Додати до раціону"
+      </div>
+    </div>
+
+  </section>
+
+  <!-- ===================== ANALYSIS ===================== -->
+  <section data-section="analysis" class="app-section px-4">
+
+    <!-- ДЕННІ НОРМИ (Візуальний фокус) -->
+    <div id="dailyNormsContainer" class="analysis-card-standard rounded-2xl p-6 mb-6 shadow-soft border border-orange-100/50">
+      <div class="flex items-center justify-between mb-5">
+        <h2 class="text-lg font-semibold text-gray-800">Денні норми</h2>
+        <!-- Вбудоване повідомлення про досягнення норми -->
+        <div id="normAchievement" class="hidden norm-achievement-badge">
+          <span class="achievement-icon">🎯</span>
+          <span class="achievement-text text-xs font-semibold"></span>
+        </div>
+      </div>
+      
+      <!-- Вбудоване повідомлення про прогрес -->
+      <div id="progressFeedback" class="hidden mb-4 progress-feedback-message">
+        <div class="flex items-center gap-2">
+          <span class="progress-icon">💪</span>
+          <span class="progress-text text-sm font-medium"></span>
+        </div>
+      </div>
+
+      <div class="space-y-4">
+        <!-- Калорії -->
+        <div class="nutrient-progress-item rounded-xl p-3 bg-gradient-to-r from-green-50/50 to-emerald-50/30 border border-green-100/50">
+          <div class="flex justify-between items-center mb-2">
+            <span class="text-sm font-semibold text-gray-700">Калорії</span>
+            <div class="flex items-center gap-2">
+              <span id="caloriesPercent" class="text-xs font-bold text-gray-700">0%</span>
+              <div class="nutrient-status-dot" id="caloriesStatus"></div>
+            </div>
+          </div>
+          <div class="w-full bg-gray-100 rounded-full h-4 overflow-hidden relative">
+            <div id="caloriesBar" class="h-4 rounded-full transition-all duration-500" style="width:0%"></div>
+            <div class="progress-glow" id="caloriesGlow"></div>
+          </div>
+        </div>
+
+        <!-- Білки -->
+        <div class="nutrient-progress-item rounded-xl p-3 bg-gradient-to-r from-cyan-50/50 to-blue-50/30 border border-cyan-100/50">
+          <div class="flex justify-between items-center mb-2">
+            <span class="text-sm font-semibold text-gray-700">Білки</span>
+            <div class="flex items-center gap-2">
+              <span id="proteinPercent" class="text-xs font-bold text-gray-700">0%</span>
+              <div class="nutrient-status-dot" id="proteinStatus"></div>
+            </div>
+          </div>
+          <div class="w-full bg-gray-100 rounded-full h-4 overflow-hidden relative">
+            <div id="proteinBar" class="h-4 rounded-full transition-all duration-500" style="width:0%"></div>
+            <div class="progress-glow" id="proteinGlow"></div>
+          </div>
+        </div>
+
+        <!-- Жири -->
+        <div class="nutrient-progress-item rounded-xl p-3 bg-gradient-to-r from-yellow-50/50 to-orange-50/30 border border-yellow-100/50">
+          <div class="flex justify-between items-center mb-2">
+            <span class="text-sm font-semibold text-gray-700">Жири</span>
+            <div class="flex items-center gap-2">
+              <span id="fatPercent" class="text-xs font-bold text-gray-700">0%</span>
+              <div class="nutrient-status-dot" id="fatStatus"></div>
+            </div>
+          </div>
+          <div class="w-full bg-gray-100 rounded-full h-4 overflow-hidden relative">
+            <div id="fatBar" class="h-4 rounded-full transition-all duration-500" style="width:0%"></div>
+            <div class="progress-glow" id="fatGlow"></div>
+          </div>
+        </div>
+
+        <!-- Вуглеводи -->
+        <div class="nutrient-progress-item rounded-xl p-3 bg-gradient-to-r from-orange-50/50 to-red-50/30 border border-orange-100/50">
+          <div class="flex justify-between items-center mb-2">
+            <span class="text-sm font-semibold text-gray-700">Вуглеводи</span>
+            <div class="flex items-center gap-2">
+              <span id="carbsPercent" class="text-xs font-bold text-gray-700">0%</span>
+              <div class="nutrient-status-dot" id="carbsStatus"></div>
+            </div>
+          </div>
+          <div class="w-full bg-gray-100 rounded-full h-4 overflow-hidden relative">
+            <div id="carbsBar" class="h-4 rounded-full transition-all duration-500" style="width:0%"></div>
+            <div class="progress-glow" id="carbsGlow"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- АНАЛІЗ РАЦІОНУ -->
+    <div class="analysis-card-standard rounded-2xl p-6 mb-6 shadow-soft border border-orange-100/50">
+      <h2 class="text-lg font-semibold mb-5 text-gray-800">Аналіз раціону</h2>
+      <ul id="analysisList" class="space-y-3 text-sm"></ul>
+    </div>
+
+    <!-- РЕКОМЕНДАЦІЇ -->
+    <div class="analysis-card-standard rounded-2xl p-6 mb-6 shadow-soft border border-orange-100/50">
+      <h2 class="text-lg font-semibold mb-5 text-gray-800">Рекомендації</h2>
+      <ul id="adviceList" class="space-y-3 text-sm"></ul>
+    </div>
+
+  </section>
+
+  <!-- ===================== RATION ===================== -->
+  <section data-section="ration" class="app-section px-4">
+    
+    <div class="ration-card-standard rounded-2xl p-6 mb-6 shadow-soft border border-orange-100/50">
+      <h2 class="text-lg font-semibold mb-5 text-gray-800">Раціон</h2>
+      
+      <!-- Перемикач режимів -->
+      <div class="mb-5 pb-5 border-b border-gray-200">
+        <div class="flex gap-3 bg-gray-100 p-1 rounded-xl">
+          <button id="rationViewMode" class="flex-1 py-2.5 px-4 rounded-lg bg-indigo-600 text-white text-sm font-semibold shadow-sm transition-all">
+            👁️ Перегляд
+          </button>
+          <button id="rationPlanMode" class="flex-1 py-2.5 px-4 rounded-lg bg-transparent text-gray-700 text-sm font-medium hover:bg-white/50 transition-all">
+            📅 Планування
+          </button>
+        </div>
+      </div>
+      
+      <!-- Вибір дати -->
+      <div class="mb-5 pb-5 border-b border-gray-200">
+        <label for="rationDateSelect" class="block text-sm font-medium text-gray-700 mb-3">
+          <div class="flex items-center justify-between">
+            <span id="rationDateLabel">📆 Вибрати дату</span>
+            <span id="dayStatusBadge" class="text-xs px-2.5 py-1 rounded-full font-medium hidden"></span>
+          </div>
+        </label>
+        <input 
+          type="date" 
+          id="rationDateSelect" 
+          class="w-full p-3 border-2 border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 transition-all bg-white"
+        />
+      </div>
+      
+      <!-- Форма додавання до плану (тільки в режимі планування) -->
+      <div id="rationPlanForm" class="hidden mb-4 pb-4 border-b border-gray-200 bg-blue-50 rounded-lg p-3">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-semibold text-gray-700">Додати до плану</h3>
+          <button id="suggestPlanBtn" class="px-3 py-1.5 bg-green-600 text-white text-xs font-medium rounded-lg hover:bg-green-700">
+            ✨ Запропонувати план дня
+          </button>
+        </div>
+        <div class="space-y-2">
+          <select id="rationPlanMealType" class="w-full p-3 border-2 border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 transition-all bg-white">
+            <option value="breakfast">Сніданок</option>
+            <option value="lunch">Обід</option>
+            <option value="dinner">Вечеря</option>
+            <option value="afternoon_snack">Полуденок</option>
+            <option value="evening_snack">Передвечерок</option>
+          </select>
+          <select id="rationPlanFood" class="w-full p-3 border-2 border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 transition-all bg-white">
+            <!-- Заповнюється через JavaScript -->
+          </select>
+          <div class="flex gap-2">
+            <input 
+              type="number" 
+              id="rationPlanPortion" 
+              placeholder="Порція (г)" 
+              value="100"
+              min="1"
+              class="flex-1 p-3 border-2 border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 transition-all bg-white"
+            />
+            <button id="rationPlanAddBtn" class="px-4 py-2 bg-indigo-600 text-white rounded text-sm font-medium">
+              Додати
+            </button>
+          </div>
+        </div>
+      </div>
+      
+      <!-- Загальна статистика дня -->
+      <div class="mb-4 pb-4 border-b-2 border-gray-300 bg-gray-50 rounded-lg p-3">
+        <h3 class="text-sm font-semibold mb-2 text-gray-700">Стан дня</h3>
+        <div id="rationSummary" class="space-y-2 text-xs">
+          <!-- Буде заповнено через JavaScript -->
+        </div>
+        
+        <!-- Порівняння План vs Факт -->
+        <div id="planVsFactContainer" class="hidden mt-4 pt-3 border-t border-gray-300">
+          <h4 class="text-xs font-semibold mb-2 text-gray-700">📊 План vs Факт</h4>
+          <div id="planVsFactContent" class="space-y-1.5 text-xs">
+            <!-- Буде заповнено через JavaScript -->
+          </div>
+          <div id="planVsFactSummary" class="mt-2 pt-2 border-t border-gray-200 text-xs font-medium">
+            <!-- Буде заповнено через JavaScript -->
+          </div>
+        </div>
+        
+        <!-- Кнопка "Використати план" (показується тільки якщо є план для поточного дня) -->
+        <div id="usePlanContainer" class="hidden mt-3 pt-3 border-t border-gray-300">
+          <button id="usePlanBtn" class="w-full py-2 px-4 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors">
+            ✅ Використати план дня
+          </button>
+        </div>
+      </div>
+      
+      <!-- Заголовок секції (Заплановано / З'їдено) -->
+      <div id="rationSectionHeader" class="mb-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-base font-semibold text-gray-800"></h2>
+          <button id="usePlanBtn" class="hidden px-3 py-1.5 bg-green-600 text-white text-xs font-medium rounded-lg hover:bg-green-700">
+            Використати план дня
+          </button>
+        </div>
+      </div>
+      
+      <!-- Сніданок -->
+      <div class="mb-4 pb-4 border-b border-gray-200">
+        <h3 class="text-sm font-medium mb-2 text-gray-700">🌅 Сніданок</h3>
+        <ul id="rationBreakfast" class="space-y-2 min-h-[40px]">
+          <li class="text-xs text-gray-500">Почнемо з додавання продуктів 🍽️</li>
+        </ul>
+      </div>
+      
+      <!-- Полуденок -->
+      <div class="mb-4 pb-4 border-b border-gray-200">
+        <h3 class="text-sm font-medium mb-2 text-gray-700">☕ Полуденок</h3>
+        <ul id="rationAfternoonSnack" class="space-y-2 min-h-[40px]">
+          <li class="text-xs text-gray-500">Почнемо з додавання продуктів 🍽️</li>
+        </ul>
+      </div>
+      
+      <!-- Обід -->
+      <div class="mb-4 pb-4 border-b border-gray-200">
+        <h3 class="text-sm font-medium mb-2 text-gray-700">🍽️ Обід</h3>
+        <ul id="rationLunch" class="space-y-2 min-h-[40px]">
+          <li class="text-xs text-gray-500">Почнемо з додавання продуктів 🍽️</li>
+        </ul>
+      </div>
+      
+      <!-- Передвечерок -->
+      <div class="mb-4 pb-4 border-b border-gray-200">
+        <h3 class="text-sm font-medium mb-2 text-gray-700">🥗 Передвечерок</h3>
+        <ul id="rationEveningSnack" class="space-y-2 min-h-[40px]">
+          <li class="text-xs text-gray-500">Почнемо з додавання продуктів 🍽️</li>
+        </ul>
+    </div>
+
+      <!-- Вечеря -->
+      <div class="mb-4">
+        <h3 class="text-sm font-medium mb-2 text-gray-700">🌙 Вечеря</h3>
+        <ul id="rationDinner" class="space-y-2 min-h-[40px]">
+          <li class="text-xs text-gray-500">Почнемо з додавання продуктів 🍽️</li>
+        </ul>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- ===================== SETTINGS ===================== -->
+  <section data-section="settings" class="app-section px-4">
+
+    <!-- АВТЕНТИФІКАЦІЯ (Група) -->
+    <div class="settings-card-standard rounded-2xl p-6 mb-6 shadow-soft border border-orange-100/50">
+      <h2 class="text-lg font-semibold mb-5 text-gray-800">🔐 Вхід / Реєстрація</h2>
+      
+      <!-- Форма реєстрації -->
+      <div id="registerForm" class="space-y-3">
+        <h3 class="text-sm font-medium text-gray-700 mb-3">Реєстрація</h3>
+        <input 
+          id="registerEmail" 
+          type="email" 
+          placeholder="Електронна пошта"
+          class="w-full p-3 border-2 border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 transition-all bg-white"
+        />
+        <input 
+          id="registerPassword" 
+          type="password" 
+          placeholder="Пароль"
+          class="w-full p-3 border-2 border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 transition-all bg-white"
+        />
+        <button id="registerBtn" class="w-full bg-green-600 hover:bg-green-700 text-white py-3 px-4 rounded-xl text-sm font-semibold transition-all shadow-md">
+          Зареєструватись
+        </button>
+        <p class="text-xs text-gray-500 text-center my-2">або</p>
+        <button id="showLoginBtn" class="w-full bg-gray-100 hover:bg-gray-200 text-gray-700 py-2.5 px-4 rounded-xl text-sm font-medium transition-all">
+          Вже маєте акаунт? Увійти
+        </button>
+      </div>
+      
+      <!-- Форма входу -->
+      <div id="loginForm" class="hidden space-y-3">
+        <h3 class="text-sm font-medium text-gray-700 mb-3">Вхід</h3>
+        <input 
+          id="loginEmail" 
+          type="email" 
+          placeholder="Електронна пошта"
+          class="w-full p-3 border-2 border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 transition-all bg-white"
+        />
+        <input 
+          id="loginPassword" 
+          type="password" 
+          placeholder="Пароль"
+          class="w-full p-3 border-2 border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 transition-all bg-white"
+        />
+        <button id="loginBtn" class="w-full bg-blue-600 hover:bg-blue-700 text-white py-3 px-4 rounded-xl text-sm font-semibold transition-all shadow-md">
+          Увійти
+        </button>
+        <p class="text-xs text-gray-500 text-center my-2">або</p>
+        <button id="showRegisterBtn" class="w-full bg-gray-100 hover:bg-gray-200 text-gray-700 py-2.5 px-4 rounded-xl text-sm font-medium transition-all">
+          Немає акаунта? Зареєструватись
+        </button>
+      </div>
+      
+      <!-- Повідомлення про помилки -->
+      <div id="authError" class="hidden mt-4 p-3 bg-red-50 border border-red-200 rounded-xl">
+        <p id="authErrorText" class="text-sm text-red-700"></p>
+      </div>
+      
+      <!-- Інформація про поточного користувача -->
+      <div id="currentUserInfo" class="hidden mt-5 pt-5 border-t border-gray-200">
+        <p class="text-sm text-gray-700 mb-3">
+          Ви увійшли як: <span id="currentUserEmail" class="font-semibold text-gray-900"></span>
+        </p>
+        <button id="logoutBtn" class="w-full bg-red-500 hover:bg-red-600 text-white py-2.5 px-4 rounded-xl text-sm font-medium transition-all shadow-sm">
+          Вийти
+        </button>
+      </div>
+    </div>
+
+    <!-- ПЕРСОНАЛІЗАЦІЯ (Група) -->
+    <div class="settings-card-standard rounded-2xl p-6 mb-6 shadow-soft border border-orange-100/50">
+      <h2 class="text-lg font-semibold mb-5 text-gray-800" data-i18n="personalization">⚙️ Персоналізація</h2>
+      
+      <div class="space-y-4">
+        <!-- Тема інтерфейсу -->
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-2">🌓 Тема інтерфейсу</label>
+          <div class="flex items-center justify-between p-3 border border-gray-200 rounded-xl bg-gray-50">
+            <span class="text-sm text-gray-700">Темна тема</span>
+            <label class="cursor-pointer">
+              <input type="checkbox" id="themeToggle" class="sr-only">
+              <span class="peer"></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Мова -->
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-2" data-i18n="language">🌐 Мова</label>
+          <select id="languageSelect" class="w-full p-3 border-2 border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 transition-all bg-white">
+            <option value="ua" data-i18n="languageUa">Українська</option>
+            <option value="en" data-i18n="languageEn">English</option>
+          </select>
+        </div>
+
+        <div class="pt-2 border-t border-gray-100">
+          <label class="block text-sm font-medium text-gray-700 mb-2">👤 Вік</label>
+          <input id="userAge" type="number" placeholder="Введіть вік"
+            class="w-full p-3 border-2 border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 transition-all bg-white" />
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-2">👥 Стать</label>
+          <select id="userGender" class="w-full p-3 border-2 border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 transition-all bg-white">
+        <option value="female">Жінка</option>
+        <option value="male">Чоловік</option>
+      </select>
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-2">🏃 Активність</label>
+          <select id="userActivity" class="w-full p-3 border-2 border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 transition-all bg-white">
+        <option value="1.2">Низька активність</option>
+        <option value="1.375">Помірна активність</option>
+        <option value="1.55">Висока активність</option>
+      </select>
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-2">🎯 Мета</label>
+          <select id="userGoal" class="w-full p-3 border-2 border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 transition-all bg-white">
+            <option value="maintain">Підтримка ваги</option>
+            <option value="lose">Зниження ваги</option>
+            <option value="gain">Набір маси</option>
+            <option value="recover">Відновлення після хвороби</option>
+          </select>
+        </div>
+
+        <div class="pt-3 border-t border-gray-200">
+          <button id="calcNorms" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-3 px-4 rounded-xl text-sm font-semibold transition-all shadow-md">
+            📊 Розрахувати норми
+      </button>
+        </div>
+        
+        <!-- Фідбек про застосування норм -->
+        <div id="personalizationFeedback" class="hidden mt-4 p-4 bg-green-50 border border-green-200 rounded-xl">
+          <p class="text-sm text-green-700 font-semibold">✅ Персональні норми застосовано</p>
+          <p id="personalizationNorms" class="text-xs text-green-600 mt-2"></p>
+        </div>
+      </div>
+    </div>
+
+    <!-- КОРИСТУВАЦЬКІ ПРОДУКТИ (Група) -->
+    <div class="settings-card-standard rounded-2xl p-6 mb-6 shadow-soft border border-orange-100/50">
+      <h2 class="text-lg font-semibold mb-5 text-gray-800">🍎 Мої продукти</h2>
+      
+      <!-- Форма додавання -->
+      <div class="mb-5 pb-5 border-b border-gray-200">
+        <h3 class="text-sm font-medium mb-4 text-gray-700">➕ Створити свій продукт</h3>
+        
+        <div class="space-y-3">
+          <input id="customName" type="text" placeholder="Назва продукту"
+            class="w-full p-3 border-2 border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 transition-all bg-white" />
+          
+          <select id="customCategory" class="w-full p-3 border-2 border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 transition-all bg-white">
+            <option value="М'ясо">М'ясо</option>
+            <option value="Риба">Риба</option>
+            <option value="Молочні">Молочні</option>
+            <option value="Яйця">Яйця</option>
+            <option value="Крупи">Крупи</option>
+            <option value="Овочі">Овочі</option>
+            <option value="Фрукти">Фрукти</option>
+            <option value="Горіхи">Горіхи</option>
+            <option value="Бобові">Бобові</option>
+            <option value="Хліб">Хліб</option>
+          </select>
+          
+          <div class="grid grid-cols-2 gap-3">
+            <input id="customProtein" type="number" step="0.1" placeholder="Білки (г)"
+              class="w-full p-3 border-2 border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 transition-all bg-white" />
+            <input id="customFat" type="number" step="0.1" placeholder="Жири (г)"
+              class="w-full p-3 border-2 border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 transition-all bg-white" />
+            <input id="customCarbs" type="number" step="0.1" placeholder="Вуглеводи (г)"
+              class="w-full p-3 border-2 border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 transition-all bg-white" />
+            <input id="customGI" type="number" placeholder="ГІ"
+              class="w-full p-3 border-2 border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 transition-all bg-white" />
+          </div>
+          
+          <button id="addCustomFood" class="w-full bg-green-600 hover:bg-green-700 text-white py-3 px-4 rounded-xl text-sm font-semibold transition-all shadow-md">
+            ✅ Зберегти продукт
+          </button>
+          
+          <button id="cancelEditFood" class="w-full bg-gray-400 hover:bg-gray-500 text-white py-2.5 px-4 rounded-xl text-sm font-medium transition-all hidden">
+            Скасувати
+          </button>
+        </div>
+      </div>
+      
+      <!-- Список користувацьких продуктів -->
+      <div>
+        <h3 class="text-sm font-medium mb-3 text-gray-700">📋 Список моїх продуктів</h3>
+        <ul id="customFoodsList" class="space-y-2">
+          <!-- Буде заповнено через JavaScript -->
+        </ul>
+        <p id="noCustomFoods" class="text-sm text-gray-500 text-center py-8 bg-gray-50 rounded-xl border border-dashed border-gray-200">
+          Поки що немає твоїх продуктів. Створи перший! 🍎
+        </p>
+      </div>
+    </div>
+
+  </section>
+
+</div>
+
+<!-- ===================== BOTTOM NAV ===================== -->
+<nav class="bottom-nav fixed bottom-0 left-0 right-0 bg-white border-t shadow flex justify-around py-2">
+
+  <button data-nav="home" class="nav-btn active">
+    <span>🏠</span>
+    <div class="text-xs">Головна</div>
+  </button>
+
+  <button data-nav="food" class="nav-btn">
+    <span>🍎</span>
+    <div class="text-xs">Їжа</div>
+  </button>
+
+  <button data-nav="analysis" class="nav-btn">
+    <span>📊</span>
+    <div class="text-xs">Аналіз</div>
+  </button>
+
+  <button data-nav="ration" class="nav-btn">
+    <span>📋</span>
+    <div class="text-xs">Раціон</div>
+  </button>
+
+  <button data-nav="settings" class="nav-btn">
+    <span>⚙️</span>
+    <div class="text-xs">Налаштування</div>
+  </button>
+
+</nav>
+
+<!-- ===================== FIRST LAUNCH ONBOARDING ===================== -->
+<!-- Простий onboarding для першого запуску -->
+<div id="firstLaunchOnboarding" class="first-launch-overlay hidden">
+  <div class="first-launch-content">
+    <div class="first-launch-icon">🍽️</div>
+    <h2 class="first-launch-title">Ласкаво просимо до NutriSim!</h2>
+    <p class="first-launch-text">
+      Це конструктор раціону та симуляція роботи ШКТ. 
+      Додай свій перший прийом їжі, щоб почати відстежувати свій раціон.
+    </p>
+    <button id="firstLaunchActionBtn" class="first-launch-action-btn">
+      Додати перший прийом їжі
+    </button>
+  </div>
+</div>
+
+<!-- ===================== ONBOARDING ===================== -->
+<div id="onboardingOverlay" class="onboarding-overlay hidden">
+  <div class="onboarding-backdrop"></div>
+  <div class="onboarding-tooltip" id="onboardingTooltip">
+    <div class="onboarding-content">
+      <h3 class="onboarding-title" id="onboardingTitle">Ласкаво просимо до NutriSim</h3>
+      <p class="onboarding-text" id="onboardingText">Короткий опис застосунку</p>
+      <div class="onboarding-progress">
+        <span id="onboardingStep">1</span> / 5
+      </div>
+      <div class="onboarding-actions">
+        <button id="onboardingSkip" class="onboarding-btn-secondary">Пропустити</button>
+        <button id="onboardingNext" class="onboarding-btn-primary">Далі</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== SCRIPTS ===================== -->
+<!-- ДІАГНОСТИКА: маркер перед завантаженням app.js (тільки в DEV_MODE) -->
+<script>
+  if (typeof devLog === 'function') {
+    devLog('[HTML] BODY section loaded, about to load app.js');
+  }
+  // ВСЯ логіка з document перенесена в DOMContentLoaded для безпеки
+</script>
+<script src="app.js" defer></script>
+<!-- ДІАГНОСТИКА: маркер після завантаження app.js (тільки в DEV_MODE) -->
+<script>
+  if (typeof devLog === 'function') {
+    devLog('[HTML] app.js script tag processed');
+  }
+  
+  // БЕЗПЕЧНА ініціалізація: ВСЯ робота з DOM тільки після DOMContentLoaded
+  document.addEventListener('DOMContentLoaded', function() {
+    if (typeof devLog === 'function') {
+      devLog('[HTML] DOMContentLoaded fired');
+    }
+    
+    // Перевірка наявності DOM елементів (перенесено з рядків 813-816) - тільки в DEV_MODE
+    if (typeof window !== 'undefined' && window.DEV_MODE) {
+      try {
+        if (typeof devLog === 'function') {
+          devLog('[HTML] Checking for required elements:');
+        }
+        if (document && document.querySelectorAll) {
+          const sections = document.querySelectorAll('[data-section]');
+          const navButtons = document.querySelectorAll('[data-nav]');
+          const foodSelect = document.getElementById('foodSelect');
+          const eatBtn = document.getElementById('eatBtn');
+          
+          if (typeof devLog === 'function') {
+            devLog('[HTML] - Sections with data-section:', sections ? sections.length : 0);
+            devLog('[HTML] - Buttons with data-nav:', navButtons ? navButtons.length : 0);
+            devLog('[HTML] - foodSelect element:', !!foodSelect);
+            devLog('[HTML] - eatBtn element:', !!eatBtn);
+          }
+        }
+      } catch (e) {
+        if (typeof devError === 'function') {
+          devError('[HTML] Error checking DOM elements:', e);
+        }
+      }
+      
+      // Перевірка ініціалізації app.js - тільки в DEV_MODE
+      setTimeout(function() {
+        try {
+          if (typeof devLog === 'function') {
+            devLog('[HTML] After 100ms - checking if app.js initialized:');
+            devLog('[HTML] - typeof state:', typeof state);
+            devLog('[HTML] - typeof initNavigation:', typeof initNavigation);
+            devLog('[HTML] - typeof showSection:', typeof showSection);
+          }
+          
+          if (typeof state === 'undefined') {
+            if (typeof devError === 'function') {
+              devError('[HTML] ERROR: state is undefined - app.js may not have loaded');
+            }
+          }
+          if (typeof showSection === 'undefined' || showSection === null) {
+            if (typeof devError === 'function') {
+              devError('[HTML] ERROR: showSection is not defined - navigation may not work');
+            }
+          }
+        } catch (e) {
+          if (typeof devError === 'function') {
+            devError('[HTML] Error checking app.js initialization:', e);
+          }
+        }
+      }, 100);
+    }
+  });
+</script>
+
+</body>
+</html>

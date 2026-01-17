@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Тести NutriSim</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      min-height: 100vh;
+      padding: 20px;
+      color: #333;
+    }
+    
+    .container {
+      max-width: 900px;
+      margin: 0 auto;
+      background: white;
+      border-radius: 12px;
+      box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
+      padding: 30px;
+    }
+    
+    h1 {
+      color: #667eea;
+      margin-bottom: 10px;
+      font-size: 32px;
+    }
+    
+    .subtitle {
+      color: #666;
+      margin-bottom: 30px;
+      font-size: 14px;
+    }
+    
+    .run-button {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+      border: none;
+      padding: 12px 30px;
+      font-size: 16px;
+      font-weight: 600;
+      border-radius: 8px;
+      cursor: pointer;
+      margin-bottom: 20px;
+      transition: transform 0.2s, box-shadow 0.2s;
+    }
+    
+    .run-button:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+    }
+    
+    .run-button:active {
+      transform: translateY(0);
+    }
+    
+    #console {
+      background: #1e1e1e;
+      color: #d4d4d4;
+      padding: 20px;
+      border-radius: 8px;
+      font-family: 'Courier New', monospace;
+      font-size: 14px;
+      line-height: 1.6;
+      max-height: 600px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-wrap: break-word;
+    }
+    
+    .instructions {
+      background: #f5f5f5;
+      border-left: 4px solid #667eea;
+      padding: 15px;
+      margin-bottom: 20px;
+      border-radius: 4px;
+    }
+    
+    .instructions h3 {
+      color: #667eea;
+      margin-bottom: 10px;
+      font-size: 18px;
+    }
+    
+    .instructions ul {
+      margin-left: 20px;
+      line-height: 1.8;
+    }
+    
+    .instructions code {
+      background: #e0e0e0;
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-family: 'Courier New', monospace;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>🧪 Тести NutriSim</h1>
+    <p class="subtitle">Тестування ключових чистих функцій додатку</p>
+    
+    <div class="instructions">
+      <h3>📖 Інструкція:</h3>
+      <ul>
+        <li>Натисніть кнопку "Запустити тести" для виконання всіх тестів</li>
+        <li>Результати відображаться в консолі нижче</li>
+        <li>Тести перевіряють: розрахунок БЖУ, оновлення state, логіку digestMeal</li>
+        <li>Тести не впливають на продакшен-код</li>
+      </ul>
+    </div>
+    
+    <button class="run-button" onclick="runAllTests()">▶️ Запустити тести</button>
+    <button class="run-button" onclick="clearConsole()" style="background: #666; margin-left: 10px;">🗑️ Очистити консоль</button>
+    
+    <div id="console"></div>
+  </div>
+  
+  <script src="tests.js"></script>
+  <script>
+    // Перехоплення console.log для відображення в UI
+    const consoleDiv = document.getElementById('console');
+    const originalLog = console.log;
+    const originalError = console.error;
+    
+    function addToConsole(message, type = 'log') {
+      const p = document.createElement('div');
+      const timestamp = new Date().toLocaleTimeString();
+      p.style.color = type === 'error' ? '#f48771' : '#d4d4d4';
+      p.textContent = `[${timestamp}] ${message}`;
+      consoleDiv.appendChild(p);
+      consoleDiv.scrollTop = consoleDiv.scrollHeight;
+    }
+    
+    console.log = function(...args) {
+      originalLog.apply(console, args);
+      addToConsole(args.join(' '), 'log');
+    };
+    
+    console.error = function(...args) {
+      originalError.apply(console, args);
+      addToConsole(args.join(' '), 'error');
+    };
+    
+    function runAllTests() {
+      consoleDiv.innerHTML = '';
+      console.log('🚀 Запуск тестів...\n');
+      
+      if (typeof runTests === 'function') {
+        runTests();
+      } else {
+        console.error('❌ Помилка: функція runTests не знайдена. Перевірте, чи підключено tests.js');
+      }
+    }
+    
+    function clearConsole() {
+      consoleDiv.innerHTML = '';
+    }
+    
+    // Автоматичний запуск при завантаженні (опціонально)
+    // window.addEventListener('DOMContentLoaded', () => {
+    //   setTimeout(runAllTests, 500);
+    // });
+  </script>
+</body>
+</html>
+
